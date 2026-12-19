@@ -53,11 +53,28 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: chave-dummy-apenas-para-build
           FAMILY_OWNER_ID: 00000000-0000-0000-0000-000000000000
 
-      # Não bloqueia: hoje são 296 ocorrências, quase todas no_explicit_any
+      # Não bloqueia: hoje são 296 ocorrências, quase todas no-explicit-any
       # pré-existentes. Deixar bloqueante reprovaria todo PR desde o primeiro
-      # dia e o CI viraria ruído que se aprende a ignorar. Fica visível no log
-      # para a contagem cair com o tempo; quando chegar a zero, é só remover
-      # o continue-on-error e virar etapa bloqueante.
+      # dia e o CI viraria ruído que se aprende a ignorar.
+      #
+      # O `|| true` absorve a saída não-zero do eslint, então o step sai 0 sem
+      # precisar de continue-on-error. Verde aqui significa "a contagem foi
+      # publicada", não "o lint passou" — o número vai para o resumo da
+      # execução, visível na página do run sem abrir log nenhum, que é como
+      # dá para acompanhá-lo cair.
+      #
+      # Quando chegar a zero: trocar o bloco inteiro por `run: npx eslint .`,
+      # que aí sim falha o CI em qualquer ocorrência nova.
       - name: Lint (informativo)
-        run: npx eslint .
-        continue-on-error: true
+        if: always()
+        run: |
+          npx eslint . > lint.txt 2>&1 || true
+          # Formatter padrão: a última linha é "✖ N problems (...)".
+          # Não usar --format unix: saiu do core no ESLint 9 e a contagem
+          # sairia zerada sem o comando falhar.
+          N=$(grep -oE '[0-9]+ problems' lint.txt | tail -1 | grep -oE '[0-9]+' || echo 0)
+          echo "### Lint: ${N:-0} ocorrências" >> "$GITHUB_STEP_SUMMARY"
+          echo '' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Não bloqueia o CI. Dívida pré-existente, quase toda `no-explicit-any`.' >> "$GITHUB_STEP_SUMMARY"
+          echo "Quando chegar a zero, tornar esta etapa bloqueante." >> "$GITHUB_STEP_SUMMARY"
+          tail -40 lint.txt
