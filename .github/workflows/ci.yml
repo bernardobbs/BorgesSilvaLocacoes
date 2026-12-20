@@ -1,0 +1,80 @@
+name: CI
+
+# Até agora o projeto não tinha verificação automática nenhuma: todo bug
+# deste ano (saudação travada, inadimplentes vazio, PDF que não aparecia,
+# cobranças sempre vazia, score "Excelente" para quem devia 156 dias) chegou
+# em produção e foi o usuário quem achou.
+#
+# As três primeiras etapas abaixo são bloqueantes e estão verdes hoje.
+# O lint roda sem bloquear — ver a nota na própria etapa.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Cancela execuções antigas do mesmo PR quando chega um push novo.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    name: Tipos, testes e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      # Pega erro de tipo em TODO o projeto, testes inclusos.
+      - name: Checagem de tipos
+        run: npx tsc --noEmit
+
+      - name: Testes
+        run: npm test -- --ci
+
+      # Variáveis dummy: o build só precisa que existam para não falhar na
+      # avaliação de módulos durante "Collecting page data". Nenhuma chamada
+      # real ao Supabase acontece aqui, e nenhum valor real é necessário —
+      # por isso não há segredo neste workflow.
+      - name: Build de produção
+        run: npx next build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://exemplo.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: chave-dummy-apenas-para-build
+          FAMILY_OWNER_ID: 00000000-0000-0000-0000-000000000000
+
+      # Não bloqueia: hoje são 296 ocorrências, quase todas no-explicit-any
+      # pré-existentes. Deixar bloqueante reprovaria todo PR desde o primeiro
+      # dia e o CI viraria ruído que se aprende a ignorar.
+      #
+      # O `|| true` absorve a saída não-zero do eslint, então o step sai 0 sem
+      # precisar de continue-on-error. Verde aqui significa "a contagem foi
+      # publicada", não "o lint passou" — o número vai para o resumo da
+      # execução, visível na página do run sem abrir log nenhum, que é como
+      # dá para acompanhá-lo cair.
+      #
+      # Quando chegar a zero: trocar o bloco inteiro por `run: npx eslint .`,
+      # que aí sim falha o CI em qualquer ocorrência nova.
+      - name: Lint (informativo)
+        if: always()
+        run: |
+          npx eslint . > lint.txt 2>&1 || true
+          # Formatter padrão: a última linha é "✖ N problems (...)".
+          # Não usar --format unix: saiu do core no ESLint 9 e a contagem
+          # sairia zerada sem o comando falhar.
+          N=$(grep -oE '[0-9]+ problems' lint.txt | tail -1 | grep -oE '[0-9]+' || echo 0)
+          echo "### Lint: ${N:-0} ocorrências" >> "$GITHUB_STEP_SUMMARY"
+          echo '' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Não bloqueia o CI. Dívida pré-existente, quase toda `no-explicit-any`.' >> "$GITHUB_STEP_SUMMARY"
+          echo "Quando chegar a zero, tornar esta etapa bloqueante." >> "$GITHUB_STEP_SUMMARY"
+          tail -40 lint.txt

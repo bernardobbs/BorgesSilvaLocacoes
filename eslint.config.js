@@ -5,7 +5,10 @@ import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist"] },
+  // "dist" era resquício de template Vite; o projeto é Next e nunca gerou
+  // essa pasta. Sem ignorar .next/, rodar o lint depois de um build fazia o
+  // eslint varrer a saída compilada — 296 ocorrências viravam 434.
+  { ignores: [".next/", "out/", "build/", "coverage/", "next-env.d.ts"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
