@@ -78,3 +78,34 @@ jobs:
           echo 'Não bloqueia o CI. Dívida pré-existente, quase toda `no-explicit-any`.' >> "$GITHUB_STEP_SUMMARY"
           echo "Quando chegar a zero, tornar esta etapa bloqueante." >> "$GITHUB_STEP_SUMMARY"
           tail -40 lint.txt
+
+  # As views de inadimplência são SQL, não TypeScript — o job acima não as
+  # alcança. Todos os bugs de cobrança deste ano moravam aqui, então rodam
+  # contra um Postgres de verdade, descartável, carregando a MIGRATION DE
+  # PRODUÇÃO em vez de uma cópia do SQL (uma cópia passaria a ser testada no
+  # lugar da produção justamente quando as duas divergissem).
+  banco:
+    name: Views de inadimplência
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Testes das views
+        run: supabase/tests/run.sh
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
